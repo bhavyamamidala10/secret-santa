@@ -6,11 +6,32 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
 DB_PATH = Path("santa_start.db")
-EMPLOYEES = [
-    "Sangeetha", "Bhavya", "Rasi", "Lokesh", "Bhagavan", "Gopi", "Surendra",
-    "Venkateswarulu", "Surya", "Prasanna", "Bhanu", "Naveen", "Mohan", "DRK",
-    "Veeranjaneyalu", "Dharani", "Madhu Sudhan", "Phani", "Jagan", "Rahul", "Sri Aditya"
-]
+BASE_URL = "https://secret-santa-xmzj.onrender.com"
+
+# Fixed tokens per employee so links never change even if someone spins later
+EMPLOYEE_TOKENS = {
+    "Sangeetha": "78bd7d84a8",
+    "Bhavya": "25df18ddcb",
+    "Rasi": "788337e5c7",
+    "Lokesh": "1f6362958f",
+    "Bhagavan": "72432bb35d",
+    "Gopi": "72c160777e",
+    "Surendra": "f9e260c50b",
+    "Venkateswarulu": "ac3ab11d2f",
+    "Surya": "4a078d5a51",
+    "Prasanna": "7047f2477e",
+    "Bhanu": "0c24ce3002",
+    "Naveen": "ac1f3cb41b",
+    "Mohan": "da3e55c354",
+    "DRK": "90bc604c9a",
+    "Veeranjaneyalu": "6dd6805819",
+    "Dharani": "c7b8a507d5",
+    "Madhu Sudhan": "d62e387457",
+    "Phani": "d1bfd53c47",
+    "Jagan": "c842a03ea1",
+    "Rahul": "41b432377b",
+    "Sri Aditya": "fd829aef75",
+}
 
 app = FastAPI()
 
@@ -33,10 +54,10 @@ def init_db():
                 picked_name TEXT
             )
         """)
-        for name in EMPLOYEES:
+        for name, token in EMPLOYEE_TOKENS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
-                (name, secrets.token_hex(5))
+                (name, token or secrets.token_hex(5))
             )
 
 
@@ -49,7 +70,7 @@ def list_links():
 
     items_html = []
     for r in rows:
-        url = f"http://localhost:8000/spin/{r['token']}"
+        url = f"{BASE_URL}/spin/{r['token']}"
         status = "Spun" if r["has_spun"] else "Ready"
         items_html.append(
             f"<tr><td>{r['employee']}</td><td>{status}</td>"
