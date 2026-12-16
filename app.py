@@ -2,7 +2,7 @@ import random
 import secrets
 import sqlite3
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 
 DB_PATH = Path("santa_start.db")
@@ -124,7 +124,16 @@ def admin_matches():
 
 
 @app.get("/api/names")
-def api_names():
+def api_names(token: str | None = Query(default=None)):
+    if token:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT employee FROM participants WHERE token = ?",
+                (token,)
+            ).fetchone()
+        if row and row["employee"] in ALLOWED_CANDIDATES:
+            return {"names": ALLOWED_CANDIDATES[row["employee"]]}
+
     with get_conn() as conn:
         rows = conn.execute("SELECT employee FROM participants ORDER BY id ASC").fetchall()
     return {"names": [r["employee"] for r in rows]}
@@ -305,7 +314,7 @@ def spin_page(token: str):
 
     async function init() {{
       const [namesRes, statusRes] = await Promise.all([
-        fetch("/api/names"),
+        fetch(`/api/names?token=${{TOKEN}}`),
         fetch(`/api/status/${{TOKEN}}`)
       ]);
       const namesData = await namesRes.json();
