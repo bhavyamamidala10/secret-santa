@@ -8,29 +8,32 @@ from fastapi.responses import HTMLResponse, JSONResponse
 DB_PATH = Path("santa_start.db")
 BASE_URL = "https://secret-santa-xmzj.onrender.com"
 
-# Fixed tokens per employee so links never change even if someone spins later
+# Fixed tokens for all 24 employees so links stay permanent and never need refreshing
 EMPLOYEE_TOKENS = {
-    "Sangeetha": "78bd7d84a8",
-    "Bhavya": "25df18ddcb",
-    "Rasi": "788337e5c7",
-    "Lokesh": "1f6362958f",
-    "Bhagavan": "72432bb35d",
-    "Gopi": "72c160777e",
-    "Surendra": "f9e260c50b",
-    "Venkateswarulu": "ac3ab11d2f",
-    "Surya": "4a078d5a51",
-    "Prasanna": "7047f2477e",
-    "Bhanu": "0c24ce3002",
-    "Naveen": "ac1f3cb41b",
-    "Mohan": "da3e55c354",
-    "DRK": "90bc604c9a",
-    "Veeranjaneyalu": "6dd6805819",
-    "Dharani": "c7b8a507d5",
-    "Madhu Sudhan": "d62e387457",
-    "Phani": "d1bfd53c47",
-    "Jagan": "c842a03ea1",
-    "Rahul": "41b432377b",
-    "Sri Aditya": "fd829aef75",
+    "Sangeetha": "b4c339214a",
+    "Bhavya": "013aa32587",
+    "Rasi": "367d43bf50",
+    "Lokesh": "b2e6e52eaf",
+    "Bhagavan": "11c2762b57",
+    "Gopi": "47a741e43d",
+    "Surendra": "f71f0173c9",
+    "Venkateswarulu": "77036fde62",
+    "Surya": "7b204c262d",
+    "Prasanna": "8e7c239f8f",
+    "Bhanu": "3e224abd8a",
+    "Naveen": "3cb56769b2",
+    "Mohan": "45e7728534",
+    "DRK": "917e39aee8",
+    "Veeranjaneyalu": "239ddbfc78",
+    "Dharani": "54f50834f0",
+    "Madhu Sudhan": "19f4c1dcdd",
+    "Phani": "5f15b1a569",
+    "Jagan": "fa2617f679",
+    "Rahul": "b51249f86e",
+    "Sri Aditya": "0b82064711",
+    "manoj": "d99ca59363",
+    "madhu bhushan": "76a7dca12d",
+    "rajesh": "01ca270430",
 }
 
 app = FastAPI()
@@ -51,7 +54,7 @@ def init_db():
                 employee TEXT UNIQUE NOT NULL,
                 token TEXT UNIQUE NOT NULL,
                 has_spun INTEGER NOT NULL DEFAULT 0,
-                picked_name TEXT
+                picked_name TEXT UNIQUE
             )
         """)
         for name, token in EMPLOYEE_TOKENS.items():
