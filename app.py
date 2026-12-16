@@ -133,10 +133,7 @@ def api_names(token: str | None = Query(default=None)):
             ).fetchone()
         if row and row["employee"] in ALLOWED_CANDIDATES:
             return {"names": ALLOWED_CANDIDATES[row["employee"]]}
-
-    with get_conn() as conn:
-        rows = conn.execute("SELECT employee FROM participants ORDER BY id ASC").fetchall()
-    return {"names": [r["employee"] for r in rows]}
+    return {"names": ["manoj", "Bhanu"]}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
