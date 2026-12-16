@@ -13,6 +13,11 @@ EMPLOYEE_TOKENS = {
     "madhu bhushan": "b6c2a47b55",
 }
 
+ALLOWED_CANDIDATES = {
+    "rajesh": ["manoj", "Bhanu"],
+    "madhu bhushan": ["manoj", "Bhanu"],
+}
+
 app = FastAPI()
 
 
@@ -362,8 +367,22 @@ def api_spin(token: str):
             "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
         ).fetchall()
         taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
-        remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
 
+        if row["employee"] in ALLOWED_CANDIDATES:
+            pool = [
+                n for n in ALLOWED_CANDIDATES[row["employee"]]
+                if n != row["employee"] and n not in taken
+            ]
+            if not pool:
+                return {"ok": False, "message": "No allowed names left"}
+            chosen = random.choice(pool)
+            conn.execute(
+                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
+                (chosen, row["id"])
+            )
+            return {"ok": True, "picked_name": chosen}
+
+        remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
         if not remaining:
             return {"ok": False, "message": "No names left"}
 
