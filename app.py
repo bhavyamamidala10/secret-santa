@@ -8,32 +8,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 DB_PATH = Path("santa_start.db")
 BASE_URL = "https://secret-santa-xmzj.onrender.com"
 
-# Fixed tokens for all 24 employees so links stay permanent and never need refreshing
 EMPLOYEE_TOKENS = {
-    "Sangeetha": "b4c339214a",
-    "Bhavya": "013aa32587",
-    "Rasi": "367d43bf50",
-    "Lokesh": "b2e6e52eaf",
-    "Bhagavan": "11c2762b57",
-    "Gopi": "47a741e43d",
-    "Surendra": "f71f0173c9",
-    "Venkateswarulu": "77036fde62",
-    "Surya": "7b204c262d",
-    "Prasanna": "8e7c239f8f",
-    "Bhanu": "3e224abd8a",
-    "Naveen": "3cb56769b2",
-    "Mohan": "45e7728534",
-    "DRK": "917e39aee8",
-    "Veeranjaneyalu": "239ddbfc78",
-    "Dharani": "54f50834f0",
-    "Madhu Sudhan": "19f4c1dcdd",
-    "Phani": "5f15b1a569",
-    "Jagan": "fa2617f679",
-    "Rahul": "b51249f86e",
-    "Sri Aditya": "0b82064711",
-    "manoj": "d99ca59363",
-    "madhu bhushan": "76a7dca12d",
-    "rajesh": "01ca270430",
+    "rajesh": "79efedcd27",
+    "madhu bhushan": "b6c2a47b55",
 }
 
 app = FastAPI()
@@ -401,7 +378,7 @@ def api_spin(token: str):
 
         swap_candidates = [
             r for r in all_rows
-            if r["picked_name"] and r["picked_name"] != row["employee"] and r["employee"] != row["employee"]
+            if r["id"] != row["id"] and r["picked_name"] and r["picked_name"] != row["employee"]
         ]
         if not swap_candidates:
             return {"ok": False, "message": "Unable to assign unique pair"}
