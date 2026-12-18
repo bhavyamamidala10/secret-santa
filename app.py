@@ -1,5 +1,5 @@
+import hashlib
 import random
-import secrets
 import sqlite3
 from pathlib import Path
 from fastapi import FastAPI, Query
@@ -8,7 +8,34 @@ from fastapi.responses import HTMLResponse, JSONResponse
 DB_PATH = Path("santa_start.db")
 BASE_URL = "https://secret-santa-xmzj.onrender.com"
 
-EMPLOYEE_TOKENS = {
+ALL_MEMBERS = [
+    "Sangeetha",
+    "Bhavya",
+    "Rasi",
+    "Lokesh",
+    "Bhagavan",
+    "Gopi",
+    "Surendra",
+    "Venkateswarulu",
+    "Surya",
+    "Prasanna",
+    "Bhanu",
+    "Naveen",
+    "Mohan",
+    "DRK",
+    "Veeranjaneyalu",
+    "Dharani",
+    "Madhu Sudhan",
+    "Phani",
+    "Jagan",
+    "Rahul",
+    "Sri Aditya",
+    "manoj",
+    "madhu bhushan",
+    "rajesh",
+]
+
+FIXED_TOKENS = {
     "rajesh": "79efedcd27",
     "madhu bhushan": "b6c2a47b55",
 }
@@ -27,6 +54,12 @@ def get_conn():
     return conn
 
 
+def deterministic_token(name: str) -> str:
+    if name in FIXED_TOKENS:
+        return FIXED_TOKENS[name]
+    return hashlib.sha256(name.strip().lower().encode("utf-8")).hexdigest()[:10]
+
+
 @app.on_event("startup")
 def init_db():
     with get_conn() as conn:
@@ -39,10 +72,10 @@ def init_db():
                 picked_name TEXT UNIQUE
             )
         """)
-        for name, token in EMPLOYEE_TOKENS.items():
+        for name in ALL_MEMBERS:
             conn.execute(
                 "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
-                (name, token or secrets.token_hex(5))
+                (name, deterministic_token(name)),
             )
 
 
@@ -129,11 +162,14 @@ def api_names(token: str | None = Query(default=None)):
         with get_conn() as conn:
             row = conn.execute(
                 "SELECT employee FROM participants WHERE token = ?",
-                (token,)
+                (token,),
             ).fetchone()
         if row and row["employee"] in ALLOWED_CANDIDATES:
             return {"names": ALLOWED_CANDIDATES[row["employee"]]}
-    return {"names": ["manoj", "Bhanu"]}
+
+    with get_conn() as conn:
+        rows = conn.execute("SELECT employee FROM participants ORDER BY id ASC").fetchall()
+    return {"names": [r["employee"] for r in rows]}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
@@ -344,7 +380,7 @@ def api_status(token: str):
     with get_conn() as conn:
         row = conn.execute(
             "SELECT employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,)
+            (token,),
         ).fetchone()
     if not row:
         return {"valid": False}
@@ -352,7 +388,7 @@ def api_status(token: str):
         "valid": True,
         "employee": row["employee"],
         "has_spun": bool(row["has_spun"]),
-        "picked_name": row["picked_name"]
+        "picked_name": row["picked_name"],
     }
 
 
@@ -362,7 +398,7 @@ def api_spin(token: str):
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT id, employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,)
+            (token,),
         ).fetchone()
         if not row:
             return JSONResponse({"ok": False, "message": "Invalid token"}, status_code=404)
@@ -384,7 +420,7 @@ def api_spin(token: str):
             chosen = random.choice(pool)
             conn.execute(
                 "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"])
+                (chosen, row["id"]),
             )
             return {"ok": True, "picked_name": chosen}
 
@@ -397,7 +433,7 @@ def api_spin(token: str):
             chosen = random.choice(valid_choices)
             conn.execute(
                 "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"])
+                (chosen, row["id"]),
             )
             return {"ok": True, "picked_name": chosen}
 
@@ -412,10 +448,10 @@ def api_spin(token: str):
         old_picked_by_donor = donor["picked_name"]
         conn.execute(
             "UPDATE participants SET picked_name = ? WHERE id = ?",
-            (row["employee"], donor["id"])
+            (row["employee"], donor["id"]),
         )
         conn.execute(
             "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-            (old_picked_by_donor, row["id"])
+            (old_picked_by_donor, row["id"]),
         )
         return {"ok": True, "picked_name": old_picked_by_donor}
