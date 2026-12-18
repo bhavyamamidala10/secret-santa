@@ -31,7 +31,6 @@ WHEEL_NAMES = [
     "Sri Aditya",
     "manoj",
     "madhu bhushan",
-    "rajesh",
 ]
 
 ACTIVE_LINKS = {
@@ -65,7 +64,6 @@ def init_db():
                 picked_name TEXT
             )
         """)
-        # Keep only the 2 active links in the table and set their default matches.
         conn.execute(
             "DELETE FROM participants WHERE employee NOT IN ('rajesh', 'madhu bhushan')"
         )
@@ -281,7 +279,7 @@ def spin_page(token: str):
 
     async function init() {{
       const [namesRes, statusRes] = await Promise.all([
-        fetch("/api/names"),
+        fetch("/api/names?cacheBust=" + Date.now()),
         fetch(`/api/status/${{TOKEN}}`)
       ]);
       const namesData = await namesRes.json();
