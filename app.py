@@ -1,21 +1,47 @@
 import random
-import secrets
 import sqlite3
 from pathlib import Path
-from fastapi import FastAPI, Query
+from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
 DB_PATH = Path("santa_start.db")
 BASE_URL = "https://secret-santa-xmzj.onrender.com"
 
-EMPLOYEE_TOKENS = {
+WHEEL_NAMES = [
+    "Sangeetha",
+    "Bhavya",
+    "Rasi",
+    "Lokesh",
+    "Bhagavan",
+    "Gopi",
+    "Surendra",
+    "Venkateswarulu",
+    "Surya",
+    "Prasanna",
+    "Bhanu",
+    "Naveen",
+    "Mohan",
+    "DRK",
+    "Veeranjaneyalu",
+    "Dharani",
+    "Madhu Sudhan",
+    "Phani",
+    "Jagan",
+    "Rahul",
+    "Sri Aditya",
+    "manoj",
+    "madhu bhushan",
+    "rajesh",
+]
+
+ACTIVE_LINKS = {
     "rajesh": "79efedcd27",
-    "madhu bhushan": "b6c2a47b55",
+    "madhu bhushan": "ebfe3aa50e",
 }
 
-ALLOWED_CANDIDATES = {
-    "rajesh": ["manoj", "Bhanu"],
-    "madhu bhushan": ["manoj", "Bhanu"],
+DEFAULT_MATCHES = {
+    "rajesh": "manoj",
+    "madhu bhushan": "Bhanu",
 }
 
 app = FastAPI()
@@ -36,54 +62,35 @@ def init_db():
                 employee TEXT UNIQUE NOT NULL,
                 token TEXT UNIQUE NOT NULL,
                 has_spun INTEGER NOT NULL DEFAULT 0,
-                picked_name TEXT UNIQUE
+                picked_name TEXT
             )
         """)
-        for name, token in EMPLOYEE_TOKENS.items():
+        # Keep only the 2 active links in the table and set their default matches.
+        conn.execute(
+            "DELETE FROM participants WHERE employee NOT IN ('rajesh', 'madhu bhushan')"
+        )
+        for employee, token in ACTIVE_LINKS.items():
+            default_match = DEFAULT_MATCHES[employee]
             conn.execute(
-                "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
-                (name, token or secrets.token_hex(5))
+                """
+                INSERT INTO participants (employee, token, has_spun, picked_name)
+                VALUES (?, ?, 0, ?)
+                ON CONFLICT(employee) DO UPDATE SET
+                    token = excluded.token,
+                    has_spun = 0,
+                    picked_name = excluded.picked_name
+                """,
+                (employee, token, default_match),
             )
 
 
 @app.get("/links", response_class=HTMLResponse)
 def list_links():
-    with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT employee, token, has_spun FROM participants ORDER BY id ASC"
-        ).fetchall()
-
-    items_html = []
-    for r in rows:
-        url = f"{BASE_URL}/spin/{r['token']}"
-        status = "Spun" if r["has_spun"] else "Ready"
-        items_html.append(
-            f"<tr><td>{r['employee']}</td><td>{status}</td>"
-            f"<td><a href='{url}' target='_blank'>{url}</a></td></tr>"
-        )
-
-    return f"""<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Secret Santa Links</title>
-  <style>
-    body {{ font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 24px; }}
-    table {{ width: 100%; max-width: 820px; border-collapse: collapse; background: #1e293b; border-radius: 10px; overflow: hidden; }}
-    th, td {{ padding: 10px 14px; border-bottom: 1px solid #334155; text-align: left; font-size: 14px; }}
-    th {{ background: #0f172a; color: #94a3b8; }}
-    a {{ color: #38bdf8; text-decoration: none; }}
-    a:hover {{ text-decoration: underline; }}
-  </style>
-</head>
-<body>
-  <h2>Secret Santa Employee Links</h2>
-  <table>
-    <thead><tr><th>Employee</th><th>Status</th><th>Spin Link</th></tr></thead>
-    <tbody>{''.join(items_html)}</tbody>
-  </table>
-</body>
-</html>"""
+    items = []
+    for employee, token in ACTIVE_LINKS.items():
+        url = f"{BASE_URL}/spin/{token}"
+        items.append(f"<li><strong>{employee}</strong>: <a href='{url}'>{url}</a></li>")
+    return f"<html><body style='font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:24px'><h2>Active Links</h2><ul>{''.join(items)}</ul></body></html>"
 
 
 @app.get("/admin-matches", response_class=HTMLResponse)
@@ -93,47 +100,26 @@ def admin_matches():
             "SELECT employee, has_spun, picked_name FROM participants ORDER BY id ASC"
         ).fetchall()
 
-    items_html = []
-    for r in rows:
-        status = "Spun" if r["has_spun"] else "Pending"
-        picked = r["picked_name"] or "-"
-        items_html.append(
-            f"<tr><td>{r['employee']}</td><td>{status}</td><td>{picked}</td></tr>"
-        )
-
+    rows_html = "".join(
+        f"<tr><td>{r['employee']}</td><td>{'Spun' if r['has_spun'] else 'Ready'}</td><td>{r['picked_name'] or '-'}</td></tr>"
+        for r in rows
+    )
     return f"""<!DOCTYPE html>
 <html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Admin Matches</title>
-  <style>
-    body {{ font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; padding: 24px; }}
-    table {{ width: 100%; max-width: 640px; border-collapse: collapse; background: #1e293b; border-radius: 10px; overflow: hidden; }}
-    th, td {{ padding: 10px 14px; border-bottom: 1px solid #334155; text-align: left; font-size: 14px; }}
-    th {{ background: #0f172a; color: #94a3b8; }}
-  </style>
-</head>
-<body>
-  <h2>Admin Secret Santa Matches</h2>
-  <table>
-    <thead><tr><th>Employee</th><th>Status</th><th>Picked Name</th></tr></thead>
-    <tbody>{''.join(items_html)}</tbody>
+<head><meta charset="UTF-8" /><title>Admin Matches</title></head>
+<body style="font-family:sans-serif;background:#0f172a;color:#f8fafc;padding:24px">
+  <h2>Admin Matches</h2>
+  <table border="1" cellpadding="10" cellspacing="0" style="border-collapse:collapse;background:#1e293b;border-color:#334155">
+    <tr><th>Employee</th><th>Status</th><th>Match</th></tr>
+    {rows_html}
   </table>
 </body>
 </html>"""
 
 
 @app.get("/api/names")
-def api_names(token: str | None = Query(default=None)):
-    if token:
-        with get_conn() as conn:
-            row = conn.execute(
-                "SELECT employee FROM participants WHERE token = ?",
-                (token,)
-            ).fetchone()
-        if row and row["employee"] in ALLOWED_CANDIDATES:
-            return {"names": ALLOWED_CANDIDATES[row["employee"]]}
-    return {"names": ["manoj", "Bhanu"]}
+def api_names():
+    return {"names": WHEEL_NAMES}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
@@ -150,7 +136,6 @@ def spin_page(token: str):
       background: #0f172a;
       color: #f8fafc;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       min-height: 100vh;
@@ -163,14 +148,13 @@ def spin_page(token: str):
       border: 1px solid #334155;
       border-radius: 16px;
       padding: 24px;
-      max-width: 420px;
+      max-width: 440px;
       width: 100%;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
     }}
     .wheel-wrap {{
       position: relative;
-      width: 300px;
-      height: 300px;
+      width: 340px;
+      height: 340px;
       margin: 20px auto;
     }}
     .pointer {{
@@ -178,22 +162,20 @@ def spin_page(token: str):
       top: -12px;
       left: 50%;
       transform: translateX(-50%);
-      width: 0;
-      height: 0;
       border-left: 14px solid transparent;
       border-right: 14px solid transparent;
       border-top: 26px solid #ef4444;
       z-index: 10;
     }}
     canvas {{
-      width: 300px;
-      height: 300px;
+      width: 340px;
+      height: 340px;
       border-radius: 50%;
       transition: transform 4.2s cubic-bezier(0.15, 0.85, 0.2, 1);
     }}
     button {{
       background: #16a34a;
-      color: #ffffff;
+      color: #fff;
       border: none;
       padding: 12px 24px;
       font-size: 16px;
@@ -202,10 +184,7 @@ def spin_page(token: str):
       cursor: pointer;
       width: 100%;
     }}
-    button:disabled {{
-      background: #475569;
-      cursor: not-allowed;
-    }}
+    button:disabled {{ background: #475569; cursor: not-allowed; }}
     .result {{
       margin-top: 18px;
       padding: 14px;
@@ -216,26 +195,20 @@ def spin_page(token: str):
       font-weight: 700;
       display: none;
     }}
-    .muted {{
-      color: #94a3b8;
-      font-size: 14px;
-    }}
+    .muted {{ color: #94a3b8; font-size: 14px; }}
   </style>
 </head>
 <body>
   <div class="card">
     <h2 id="title">Secret Santa Wheel</h2>
     <p id="subtitle" class="muted">Checking your invite...</p>
-
     <div class="wheel-wrap">
       <div class="pointer"></div>
-      <canvas id="wheel" width="300" height="300"></canvas>
+      <canvas id="wheel" width="340" height="340"></canvas>
     </div>
-
     <button id="spinBtn" disabled onclick="handleSpin()">Spin Once</button>
     <div id="resultBox" class="result"></div>
   </div>
-
   <script>
     const TOKEN = "{token}";
     const COLORS = ["#dc2626", "#15803d", "#0284c7", "#d97706", "#7c3aed", "#0d9488"];
@@ -249,28 +222,27 @@ def spin_page(token: str):
     function drawWheel(rotationDeg = 0) {{
       const n = names.length || 1;
       const arc = (2 * Math.PI) / n;
-      ctx.clearRect(0, 0, 300, 300);
+      ctx.clearRect(0, 0, 340, 340);
       ctx.save();
-      ctx.translate(150, 150);
+      ctx.translate(170, 170);
       ctx.rotate((rotationDeg * Math.PI) / 180);
-
       for (let i = 0; i < n; i++) {{
         const start = i * arc;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 145, start, start + arc);
+        ctx.arc(0, 0, 165, start, start + arc);
         ctx.fillStyle = COLORS[i % COLORS.length];
         ctx.fill();
         ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 1.5;
         ctx.stroke();
 
         ctx.save();
         ctx.rotate(start + arc / 2);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 12px sans-serif";
+        ctx.fillStyle = "#fff";
+        ctx.font = "bold 10px sans-serif";
         ctx.textAlign = "right";
-        ctx.fillText(String(names[i]).slice(0, 14), 132, 4);
+        ctx.fillText(String(names[i]).slice(0, 14), 153, 3);
         ctx.restore();
       }}
       ctx.restore();
@@ -291,9 +263,7 @@ def spin_page(token: str):
       spinBtn.textContent = alreadySpun ? "Already Spun" : "Spin Complete";
       resultBox.style.display = "block";
       resultBox.textContent = `You are gifting: ${{receiver}}`;
-      subtitle.textContent = alreadySpun
-        ? "You already used your one spin."
-        : "Your one-time spin is locked in!";
+      subtitle.textContent = alreadySpun ? "You already used your one spin." : "Your match is locked in!";
     }}
 
     async function handleSpin() {{
@@ -311,7 +281,7 @@ def spin_page(token: str):
 
     async function init() {{
       const [namesRes, statusRes] = await Promise.all([
-        fetch(`/api/names?token=${{TOKEN}}`),
+        fetch("/api/names"),
         fetch(`/api/status/${{TOKEN}}`)
       ]);
       const namesData = await namesRes.json();
@@ -328,7 +298,7 @@ def spin_page(token: str):
         spinToName(status.picked_name);
         showMatch(status.picked_name, true);
       }} else {{
-        subtitle.textContent = "You get ONE spin to pick your Secret Santa match.";
+        subtitle.textContent = "You get ONE spin to reveal your Secret Santa match.";
         spinBtn.disabled = false;
       }}
     }}
@@ -344,7 +314,7 @@ def api_status(token: str):
     with get_conn() as conn:
         row = conn.execute(
             "SELECT employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,)
+            (token,),
         ).fetchone()
     if not row:
         return {"valid": False}
@@ -352,7 +322,7 @@ def api_status(token: str):
         "valid": True,
         "employee": row["employee"],
         "has_spun": bool(row["has_spun"]),
-        "picked_name": row["picked_name"]
+        "picked_name": row["picked_name"],
     }
 
 
@@ -362,60 +332,14 @@ def api_spin(token: str):
         conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT id, employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,)
+            (token,),
         ).fetchone()
         if not row:
             return JSONResponse({"ok": False, "message": "Invalid token"}, status_code=404)
-        if row["has_spun"]:
-            return {"ok": True, "picked_name": row["picked_name"]}
 
-        all_rows = conn.execute(
-            "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
-        ).fetchall()
-        taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
-
-        if row["employee"] in ALLOWED_CANDIDATES:
-            pool = [
-                n for n in ALLOWED_CANDIDATES[row["employee"]]
-                if n != row["employee"] and n not in taken
-            ]
-            if not pool:
-                return {"ok": False, "message": "No allowed names left"}
-            chosen = random.choice(pool)
-            conn.execute(
-                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"])
-            )
-            return {"ok": True, "picked_name": chosen}
-
-        remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
-        if not remaining:
-            return {"ok": False, "message": "No names left"}
-
-        valid_choices = [n for n in remaining if n != row["employee"]]
-        if valid_choices:
-            chosen = random.choice(valid_choices)
-            conn.execute(
-                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"])
-            )
-            return {"ok": True, "picked_name": chosen}
-
-        swap_candidates = [
-            r for r in all_rows
-            if r["id"] != row["id"] and r["picked_name"] and r["picked_name"] != row["employee"]
-        ]
-        if not swap_candidates:
-            return {"ok": False, "message": "Unable to assign unique pair"}
-
-        donor = random.choice(swap_candidates)
-        old_picked_by_donor = donor["picked_name"]
-        conn.execute(
-            "UPDATE participants SET picked_name = ? WHERE id = ?",
-            (row["employee"], donor["id"])
-        )
+        chosen = DEFAULT_MATCHES.get(row["employee"]) or row["picked_name"] or random.choice(WHEEL_NAMES)
         conn.execute(
             "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-            (old_picked_by_donor, row["id"])
+            (chosen, row["id"]),
         )
-        return {"ok": True, "picked_name": old_picked_by_donor}
+        return {"ok": True, "picked_name": chosen}
