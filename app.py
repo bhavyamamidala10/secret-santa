@@ -2,7 +2,7 @@ import hashlib
 import random
 import sqlite3
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Query
 from fastapi.responses import HTMLResponse, JSONResponse
 
 DB_PATH = Path("santa_start.db")
@@ -37,11 +37,12 @@ ALL_MEMBERS = [
 
 FIXED_TOKENS = {
     "rajesh": "79efedcd27",
-    "madhu bhushan": "ebfe3aa50e",
+    "madhu bhushan": "b6c2a47b55",
 }
 
-FORCED_MATCHES = {
-    "madhu bhushan": "Bhanu",
+ALLOWED_CANDIDATES = {
+    "rajesh": ["manoj", "Bhanu"],
+    "madhu bhushan": ["manoj", "Bhanu"],
 }
 
 app = FastAPI()
@@ -76,16 +77,6 @@ def init_db():
                 "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
                 (name, deterministic_token(name)),
             )
-
-        # Reset only madhu bhushan for his new token and re-spin without wiping other rows.
-        conn.execute(
-            """
-            UPDATE participants
-            SET token = ?, has_spun = 0, picked_name = NULL
-            WHERE employee = 'madhu bhushan'
-            """,
-            (FIXED_TOKENS["madhu bhushan"],),
-        )
 
 
 @app.get("/links", response_class=HTMLResponse)
@@ -166,11 +157,19 @@ def admin_matches():
 
 
 @app.get("/api/names")
-def api_names():
+def api_names(token: str | None = Query(default=None)):
+    if token:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT employee FROM participants WHERE token = ?",
+                (token,),
+            ).fetchone()
+        if row and row["employee"] in ALLOWED_CANDIDATES:
+            return {"names": ALLOWED_CANDIDATES[row["employee"]]}
+
     with get_conn() as conn:
         rows = conn.execute("SELECT employee FROM participants ORDER BY id ASC").fetchall()
-    names = [r["employee"] for r in rows] or ALL_MEMBERS
-    return {"names": names}
+    return {"names": [r["employee"] for r in rows]}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
@@ -206,8 +205,8 @@ def spin_page(token: str):
     }}
     .wheel-wrap {{
       position: relative;
-      width: 320px;
-      height: 320px;
+      width: 300px;
+      height: 300px;
       margin: 20px auto;
     }}
     .pointer {{
@@ -223,8 +222,8 @@ def spin_page(token: str):
       z-index: 10;
     }}
     canvas {{
-      width: 320px;
-      height: 320px;
+      width: 300px;
+      height: 300px;
       border-radius: 50%;
       transition: transform 4.2s cubic-bezier(0.15, 0.85, 0.2, 1);
     }}
@@ -266,7 +265,7 @@ def spin_page(token: str):
 
     <div class="wheel-wrap">
       <div class="pointer"></div>
-      <canvas id="wheel" width="320" height="320"></canvas>
+      <canvas id="wheel" width="300" height="300"></canvas>
     </div>
 
     <button id="spinBtn" disabled onclick="handleSpin()">Spin Once</button>
@@ -286,28 +285,28 @@ def spin_page(token: str):
     function drawWheel(rotationDeg = 0) {{
       const n = names.length || 1;
       const arc = (2 * Math.PI) / n;
-      ctx.clearRect(0, 0, 320, 320);
+      ctx.clearRect(0, 0, 300, 300);
       ctx.save();
-      ctx.translate(160, 160);
+      ctx.translate(150, 150);
       ctx.rotate((rotationDeg * Math.PI) / 180);
 
       for (let i = 0; i < n; i++) {{
         const start = i * arc;
         ctx.beginPath();
         ctx.moveTo(0, 0);
-        ctx.arc(0, 0, 155, start, start + arc);
+        ctx.arc(0, 0, 145, start, start + arc);
         ctx.fillStyle = COLORS[i % COLORS.length];
         ctx.fill();
         ctx.strokeStyle = "#0f172a";
-        ctx.lineWidth = 1.5;
+        ctx.lineWidth = 2;
         ctx.stroke();
 
         ctx.save();
         ctx.rotate(start + arc / 2);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px sans-serif";
+        ctx.font = "bold 12px sans-serif";
         ctx.textAlign = "right";
-        ctx.fillText(String(names[i]).slice(0, 14), 144, 3);
+        ctx.fillText(String(names[i]).slice(0, 14), 132, 4);
         ctx.restore();
       }}
       ctx.restore();
@@ -348,7 +347,7 @@ def spin_page(token: str):
 
     async function init() {{
       const [namesRes, statusRes] = await Promise.all([
-        fetch("/api/names"),
+        fetch(`/api/names?token=${{TOKEN}}`),
         fetch(`/api/status/${{TOKEN}}`)
       ]);
       const namesData = await namesRes.json();
@@ -406,18 +405,25 @@ def api_spin(token: str):
         if row["has_spun"]:
             return {"ok": True, "picked_name": row["picked_name"]}
 
-        if row["employee"] in FORCED_MATCHES:
-            chosen = FORCED_MATCHES[row["employee"]]
+        all_rows = conn.execute(
+            "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
+        ).fetchall()
+        taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
+
+        if row["employee"] in ALLOWED_CANDIDATES:
+            pool = [
+                n for n in ALLOWED_CANDIDATES[row["employee"]]
+                if n != row["employee"] and n not in taken
+            ]
+            if not pool:
+                return {"ok": False, "message": "No allowed names left"}
+            chosen = random.choice(pool)
             conn.execute(
                 "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
                 (chosen, row["id"]),
             )
             return {"ok": True, "picked_name": chosen}
 
-        all_rows = conn.execute(
-            "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
-        ).fetchall()
-        taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
         remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
         if not remaining:
             return {"ok": False, "message": "No names left"}
