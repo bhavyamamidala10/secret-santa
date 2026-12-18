@@ -1,5 +1,4 @@
-import hashlib
-import random
+import secrets
 import sqlite3
 from pathlib import Path
 from fastapi import FastAPI, Query
@@ -8,42 +7,42 @@ from fastapi.responses import HTMLResponse, JSONResponse
 DB_PATH = Path("santa_start.db")
 BASE_URL = "https://secret-santa-xmzj.onrender.com"
 
-ALL_MEMBERS = [
-    "Sangeetha",
-    "Bhavya",
-    "Rasi",
-    "Lokesh",
-    "Bhagavan",
-    "Gopi",
-    "Surendra",
-    "Venkateswarulu",
-    "Surya",
-    "Prasanna",
-    "Bhanu",
-    "Naveen",
-    "Mohan",
-    "DRK",
-    "Veeranjaneyalu",
-    "Dharani",
-    "Madhu Sudhan",
-    "Phani",
-    "Jagan",
-    "Rahul",
-    "Sri Aditya",
-    "manoj",
-    "madhu bhushan",
-    "rajesh",
-]
-
-FIXED_TOKENS = {
+EMPLOYEE_TOKENS = {
     "rajesh": "79efedcd27",
     "madhu bhushan": "b6c2a47b55",
 }
 
-ALLOWED_CANDIDATES = {
-    "rajesh": ["manoj", "Bhanu"],
-    "madhu bhushan": ["manoj", "Bhanu"],
+FIXED_MATCHES = {
+    "rajesh": "manoj",
+    "madhu bhushan": "Bhanu",
 }
+
+WHEEL_NAMES = [
+    "rajesh",
+    "madhu bhushan",
+    "manoj",
+    "Bhanu",
+    "member_05",
+    "member_06",
+    "member_07",
+    "member_08",
+    "member_09",
+    "member_10",
+    "member_11",
+    "member_12",
+    "member_13",
+    "member_14",
+    "member_15",
+    "member_16",
+    "member_17",
+    "member_18",
+    "member_19",
+    "member_20",
+    "member_21",
+    "member_22",
+    "member_23",
+    "member_24",
+]
 
 app = FastAPI()
 
@@ -52,12 +51,6 @@ def get_conn():
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     return conn
-
-
-def deterministic_token(name: str) -> str:
-    if name in FIXED_TOKENS:
-        return FIXED_TOKENS[name]
-    return hashlib.sha256(name.strip().lower().encode("utf-8")).hexdigest()[:10]
 
 
 @app.on_event("startup")
@@ -72,10 +65,10 @@ def init_db():
                 picked_name TEXT UNIQUE
             )
         """)
-        for name in ALL_MEMBERS:
+        for name, token in EMPLOYEE_TOKENS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
-                (name, deterministic_token(name)),
+                (name, token or secrets.token_hex(5)),
             )
 
 
@@ -158,18 +151,7 @@ def admin_matches():
 
 @app.get("/api/names")
 def api_names(token: str | None = Query(default=None)):
-    if token:
-        with get_conn() as conn:
-            row = conn.execute(
-                "SELECT employee FROM participants WHERE token = ?",
-                (token,),
-            ).fetchone()
-        if row and row["employee"] in ALLOWED_CANDIDATES:
-            return {"names": ALLOWED_CANDIDATES[row["employee"]]}
-
-    with get_conn() as conn:
-        rows = conn.execute("SELECT employee FROM participants ORDER BY id ASC").fetchall()
-    return {"names": [r["employee"] for r in rows]}
+    return {"names": WHEEL_NAMES}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
@@ -304,9 +286,9 @@ def spin_page(token: str):
         ctx.save();
         ctx.rotate(start + arc / 2);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 12px sans-serif";
+        ctx.font = "bold 10px sans-serif";
         ctx.textAlign = "right";
-        ctx.fillText(String(names[i]).slice(0, 14), 132, 4);
+        ctx.fillText(String(names[i]).slice(0, 14), 134, 3);
         ctx.restore();
       }}
       ctx.restore();
@@ -394,64 +376,4 @@ def api_status(token: str):
 
 @app.post("/api/spin/{token}")
 def api_spin(token: str):
-    with get_conn() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute(
-            "SELECT id, employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,),
-        ).fetchone()
-        if not row:
-            return JSONResponse({"ok": False, "message": "Invalid token"}, status_code=404)
-        if row["has_spun"]:
-            return {"ok": True, "picked_name": row["picked_name"]}
-
-        all_rows = conn.execute(
-            "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
-        ).fetchall()
-        taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
-
-        if row["employee"] in ALLOWED_CANDIDATES:
-            pool = [
-                n for n in ALLOWED_CANDIDATES[row["employee"]]
-                if n != row["employee"] and n not in taken
-            ]
-            if not pool:
-                return {"ok": False, "message": "No allowed names left"}
-            chosen = random.choice(pool)
-            conn.execute(
-                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"]),
-            )
-            return {"ok": True, "picked_name": chosen}
-
-        remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
-        if not remaining:
-            return {"ok": False, "message": "No names left"}
-
-        valid_choices = [n for n in remaining if n != row["employee"]]
-        if valid_choices:
-            chosen = random.choice(valid_choices)
-            conn.execute(
-                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-                (chosen, row["id"]),
-            )
-            return {"ok": True, "picked_name": chosen}
-
-        swap_candidates = [
-            r for r in all_rows
-            if r["id"] != row["id"] and r["picked_name"] and r["picked_name"] != row["employee"]
-        ]
-        if not swap_candidates:
-            return {"ok": False, "message": "Unable to assign unique pair"}
-
-        donor = random.choice(swap_candidates)
-        old_picked_by_donor = donor["picked_name"]
-        conn.execute(
-            "UPDATE participants SET picked_name = ? WHERE id = ?",
-            (row["employee"], donor["id"]),
-        )
-        conn.execute(
-            "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
-            (old_picked_by_donor, row["id"]),
-        )
-        return {"ok": True, "picked_name": old_picked_by_donor}
+    with get
