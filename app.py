@@ -1,3 +1,4 @@
+import random
 import secrets
 import sqlite3
 from pathlib import Path
@@ -12,37 +13,10 @@ EMPLOYEE_TOKENS = {
     "madhu bhushan": "b6c2a47b55",
 }
 
-FIXED_MATCHES = {
-    "rajesh": "manoj",
-    "madhu bhushan": "Bhanu",
+ALLOWED_CANDIDATES = {
+    "rajesh": ["manoj", "Bhanu"],
+    "madhu bhushan": ["manoj", "Bhanu"],
 }
-
-WHEEL_NAMES = [
-    "rajesh",
-    "madhu bhushan",
-    "manoj",
-    "Bhanu",
-    "member_05",
-    "member_06",
-    "member_07",
-    "member_08",
-    "member_09",
-    "member_10",
-    "member_11",
-    "member_12",
-    "member_13",
-    "member_14",
-    "member_15",
-    "member_16",
-    "member_17",
-    "member_18",
-    "member_19",
-    "member_20",
-    "member_21",
-    "member_22",
-    "member_23",
-    "member_24",
-]
 
 app = FastAPI()
 
@@ -68,7 +42,7 @@ def init_db():
         for name, token in EMPLOYEE_TOKENS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO participants (employee, token) VALUES (?, ?)",
-                (name, token or secrets.token_hex(5)),
+                (name, token or secrets.token_hex(5))
             )
 
 
@@ -151,7 +125,15 @@ def admin_matches():
 
 @app.get("/api/names")
 def api_names(token: str | None = Query(default=None)):
-    return {"names": WHEEL_NAMES}
+    if token:
+        with get_conn() as conn:
+            row = conn.execute(
+                "SELECT employee FROM participants WHERE token = ?",
+                (token,)
+            ).fetchone()
+        if row and row["employee"] in ALLOWED_CANDIDATES:
+            return {"names": ALLOWED_CANDIDATES[row["employee"]]}
+    return {"names": ["manoj", "Bhanu"]}
 
 
 @app.get("/spin/{token}", response_class=HTMLResponse)
@@ -286,9 +268,9 @@ def spin_page(token: str):
         ctx.save();
         ctx.rotate(start + arc / 2);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px sans-serif";
+        ctx.font = "bold 12px sans-serif";
         ctx.textAlign = "right";
-        ctx.fillText(String(names[i]).slice(0, 14), 134, 3);
+        ctx.fillText(String(names[i]).slice(0, 14), 132, 4);
         ctx.restore();
       }}
       ctx.restore();
@@ -362,7 +344,7 @@ def api_status(token: str):
     with get_conn() as conn:
         row = conn.execute(
             "SELECT employee, has_spun, picked_name FROM participants WHERE token = ?",
-            (token,),
+            (token,)
         ).fetchone()
     if not row:
         return {"valid": False}
@@ -370,10 +352,70 @@ def api_status(token: str):
         "valid": True,
         "employee": row["employee"],
         "has_spun": bool(row["has_spun"]),
-        "picked_name": row["picked_name"],
+        "picked_name": row["picked_name"]
     }
 
 
 @app.post("/api/spin/{token}")
 def api_spin(token: str):
-    with get
+    with get_conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute(
+            "SELECT id, employee, has_spun, picked_name FROM participants WHERE token = ?",
+            (token,)
+        ).fetchone()
+        if not row:
+            return JSONResponse({"ok": False, "message": "Invalid token"}, status_code=404)
+        if row["has_spun"]:
+            return {"ok": True, "picked_name": row["picked_name"]}
+
+        all_rows = conn.execute(
+            "SELECT id, employee, picked_name FROM participants ORDER BY id ASC"
+        ).fetchall()
+        taken = {r["picked_name"] for r in all_rows if r["picked_name"]}
+
+        if row["employee"] in ALLOWED_CANDIDATES:
+            pool = [
+                n for n in ALLOWED_CANDIDATES[row["employee"]]
+                if n != row["employee"] and n not in taken
+            ]
+            if not pool:
+                return {"ok": False, "message": "No allowed names left"}
+            chosen = random.choice(pool)
+            conn.execute(
+                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
+                (chosen, row["id"])
+            )
+            return {"ok": True, "picked_name": chosen}
+
+        remaining = [r["employee"] for r in all_rows if r["employee"] not in taken]
+        if not remaining:
+            return {"ok": False, "message": "No names left"}
+
+        valid_choices = [n for n in remaining if n != row["employee"]]
+        if valid_choices:
+            chosen = random.choice(valid_choices)
+            conn.execute(
+                "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
+                (chosen, row["id"])
+            )
+            return {"ok": True, "picked_name": chosen}
+
+        swap_candidates = [
+            r for r in all_rows
+            if r["id"] != row["id"] and r["picked_name"] and r["picked_name"] != row["employee"]
+        ]
+        if not swap_candidates:
+            return {"ok": False, "message": "Unable to assign unique pair"}
+
+        donor = random.choice(swap_candidates)
+        old_picked_by_donor = donor["picked_name"]
+        conn.execute(
+            "UPDATE participants SET picked_name = ? WHERE id = ?",
+            (row["employee"], donor["id"])
+        )
+        conn.execute(
+            "UPDATE participants SET has_spun = 1, picked_name = ? WHERE id = ?",
+            (old_picked_by_donor, row["id"])
+        )
+        return {"ok": True, "picked_name": old_picked_by_donor}
